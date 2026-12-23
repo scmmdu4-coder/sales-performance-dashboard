@@ -43,7 +43,10 @@ put in a bookmark / TV display, instead of a tab inside the sheet.
 4. Incentive valuation — AMC & Bundle slabs, per salesperson
 5. Store KPI parameters from the `target` KPI grid
 6. Invoice valuation — total & unique invoices, per revenue type
-7. Date-wise sales revenue analysis with per-revenue-type daily target
+7. Weekly revenue analysis grouped by Monday–Sunday calendar weeks, with
+   targets weighted by each week's configured working days and completion
+   percentages per revenue type
+8. Date-wise sales revenue analysis with per-revenue-type daily target
    (balance ÷ balance working days)
 
 ## Where each number is read from (`target` sheet)

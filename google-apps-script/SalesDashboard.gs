@@ -2912,11 +2912,15 @@ function computeWeeklyAnalysis_(data) {
   var WCLASS = { service: "wt-svc", accessory: "wt-acc", repair: "wt-rep", grossProfit: "wt-gp" };
   TYPES.forEach(function (t) { t.wc = WCLASS[t.key]; });
 
-  // Week chunks of the month: 1–7, 8–14, 15–21, 22–28, 29–end.
+  // Calendar weeks run Monday–Sunday; the first and last week may be partial.
+  // Weekly targets use this month's actual working-day count for each week.
+  var firstWeekOffset = (new Date(curYear, curMonth - 1, 1).getDay() + 6) % 7;
   var weeks = [];
-  for (var start = 1; start <= daysInMonth; start += 7) {
-    var end = Math.min(daysInMonth, start + 6);
-    var w = { start: start, end: end, workingDays: 0, achieved: {}, tgt: {}, idx: weeks.length + 1 };
+  var weekCount = Math.ceil((daysInMonth + firstWeekOffset) / 7);
+  for (var wi = 0; wi < weekCount; wi++) {
+    var start = Math.max(1, wi * 7 - firstWeekOffset + 1);
+    var end = Math.min(daysInMonth, (wi + 1) * 7 - firstWeekOffset);
+    var w = { start: start, end: end, workingDays: 0, achieved: {}, tgt: {}, idx: wi + 1 };
     for (var d = start; d <= end; d++) if (isWorkingDay_(d)) w.workingDays++;
     TYPES.forEach(function (t) { w.achieved[t.key] = 0; });
     weeks.push(w);
@@ -2938,7 +2942,7 @@ function computeWeeklyAnalysis_(data) {
   // Achieved per week: only current-month CRM dates count.
   (data.days || []).forEach(function (d) {
     if (d.undated || d.month !== curMonth || d.year !== curYear || !d.day) return;
-    var w = weeks[Math.floor((d.day - 1) / 7)];
+    var w = weeks[Math.floor((d.day - 1 + firstWeekOffset) / 7)];
     if (!w) return;
     w.achieved.service += d.serviceRevenue || 0;
     w.achieved.accessory += d.accessoryRevenue || 0;
@@ -3346,16 +3350,21 @@ function renderWeeklySummary_(data) {
   var wa = computeWeeklyAnalysis_(data);
   function r1(x) { return Math.round(x * 10) / 10; }
   var upcoming = wa.weeks.filter(function (w) { return w.status === "Upcoming"; });
-  var nUp = upcoming.length;
+  var remainingWorkingDays = upcoming.reduce(function (sum, w) { return sum + w.workingDays; }, 0);
   var upPct = {};
   wa.types.forEach(function (t) {
-    if (!nUp) { upPct[t.key] = null; return; }
     var bal = Math.max(0, t.monthTarget - (wa.monthTotals[t.key] || 0));
-    upPct[t.key] = r1(((bal / nUp) / Math.max(1, t.monthTarget)) * 100);
+    upPct[t.key] = remainingWorkingDays > 0 && t.monthTarget > 0
+      ? { balance: bal, target: t.monthTarget }
+      : null;
   });
   function typeCell(w, t) {
     if (w.status === "Upcoming") {
-      return '<td class="num muted">' + (upPct[t.key] == null ? "—" : upPct[t.key] + "%") + "</td>";
+      var plan = upPct[t.key];
+      var projectedPct = plan
+        ? r1((plan.balance * w.workingDays / remainingWorkingDays / plan.target) * 100)
+        : null;
+      return '<td class="num muted">' + (projectedPct == null ? "—" : projectedPct + "%") + "</td>";
     }
     if (!w.tgt[t.key]) return '<td class="num muted">—</td>';
     var p = r1((w.achieved[t.key] / w.tgt[t.key]) * 100);
@@ -3371,7 +3380,7 @@ function renderWeeklySummary_(data) {
   }).join("");
   return '<section class="section" id="idx-weekly"><h2>A6. 🗓 Weekly Revenue Analysis — ' + esc_(wa.monthName) + "</h2>" +
     '<div class="body"><div class="sec-desc">completed weeks: achieved % of each week&rsquo;s target · in-progress week: current % so far · ' +
-    "upcoming weeks: % of the month target each week must still contribute (balance split evenly) to close the month at 100%.</div>" +
+    "upcoming weeks: % of the month target each week must still contribute, allocated by remaining working days, to close the month at 100%.</div>" +
     '<div class="scroll-x"><table class="ptable"><thead><tr><th>Week</th><th>Status</th>' +
     wa.types.map(function (t) { return '<th class="num">' + esc_(t.label) + "</th>"; }).join("") +
     "</tr></thead><tbody>" + rows + "</tbody></table></div></div></section>";
@@ -3386,10 +3395,11 @@ function renderWeeklyAnalysis_(data) {
   var head2 = "<tr>";
   TYPES.forEach(function (t, i) {
     var wc = " " + t.wc;
-    head1 += '<th colspan="3" class="grp grp-' + (i % 5) + wc + '">' + esc_(t.label) + "</th>";
+    head1 += '<th colspan="4" class="grp grp-' + (i % 5) + wc + '">' + esc_(t.label) + "</th>";
     head2 += '<th class="grp grp-' + (i % 5) + wc + '">Achieved</th>' +
       '<th class="grp grp-' + (i % 5) + wc + '">Week Target</th>' +
-      '<th class="grp grp-' + (i % 5) + wc + '">Balance</th>';
+      '<th class="grp grp-' + (i % 5) + wc + '">Balance</th>' +
+      '<th class="grp grp-' + (i % 5) + wc + '">Completion %</th>';
   });
   head1 += "</tr>";
   head2 += "</tr>";
@@ -3414,11 +3424,16 @@ function renderWeeklyAnalysis_(data) {
       var pill = tgt > 0
         ? '<span class="apill ' + (ach >= tgt ? "ok" : "no") + '">' + money_(ach) + "</span>"
         : '<span class="muted">' + money_(ach) + "</span>";
+      var completion = tgt > 0
+        ? '<span class="apill ' + (ach >= tgt ? "ok" : "no") + '">' +
+          (Math.round((ach / tgt) * 1000) / 10) + "%</span>"
+        : '<span class="muted">—</span>';
       tr += '<td class="cell-' + (i % 5) + wc + '">' + pill + "</td>" +
         '<td class="cell-' + (i % 5) + wc + '"><span class="tgt">' + money_(tgt) + "</span></td>" +
         '<td class="cell-' + (i % 5) + wc + '">' + (bal > 0
           ? '<span class="muted">' + money_(bal) + "</span>"
-          : '<span class="apill ok">done</span>') + "</td>";
+          : '<span class="apill ok">done</span>') + "</td>" +
+        '<td class="cell-' + (i % 5) + wc + '">' + completion + "</td>";
     });
     body += tr + "</tr>";
     if (!inProg && !/^upcoming/i.test(w.status)) {
@@ -3433,16 +3448,21 @@ function renderWeeklyAnalysis_(data) {
     var wc = " " + t.wc;
     var ach = wa.monthTotals[tk], tgt = t.monthTarget;
     var bal = Math.max(0, tgt - ach);
+    var completion = tgt > 0
+      ? '<span class="apill ' + (ach >= tgt ? "ok" : "no") + '">' +
+        (Math.round((ach / tgt) * 1000) / 10) + "%</span>"
+      : '<span class="muted">—</span>';
     foot += '<td class="cell-' + (i % 5) + wc + '"><b>' + money_(ach) + "</b></td>" +
       '<td class="cell-' + (i % 5) + wc + '"><span class="tgt">' + money_(tgt) + "</span></td>" +
-      '<td class="cell-' + (i % 5) + wc + '">' + money_(bal) + "</td>";
+      '<td class="cell-' + (i % 5) + wc + '">' + money_(bal) + "</td>" +
+      '<td class="cell-' + (i % 5) + wc + '">' + completion + "</td>";
   });
   foot += "</tr>";
 
   return (
     '<section class="section" id="sec-weekly"><h2>A6. 🗓 Weekly Revenue Analysis — ' +
       esc_(wa.monthName) + '</h2><div class="body">' +
-    '<div class="sec-desc">Current month split into ' + wa.weeks.length + " weeks — achieved vs weekly target, per revenue type; the in-progress week also carries the previous completed week's balance (Task 73)</div>" +
+    '<div class="sec-desc">Calendar weeks weighted by actual working days — achieved, target, balance and completion per revenue type; the in-progress week carries the previous completed week&rsquo;s balance.</div>' +
     '<div class="scroll-x" style="margin-top:12px"><table class="matrix hdr-deep">' +
       "<thead>" + head1 + head2 + "</thead><tbody>" + body + foot + "</tbody></table></div>" +
     "</div></section>"

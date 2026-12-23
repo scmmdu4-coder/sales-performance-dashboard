@@ -24,7 +24,7 @@ function check(n,c,x){if(c)console.log("  PASS",n);else{fails++;console.log("  F
 var T1=[]; for(var i=0;i<20;i++)T1.push(new Array(22).fill(""));
 T1[0]=["Revenue Type","Store Target","SUBHA"];
 T1[1]=["Service",100000,50000]; T1[2]=["Accessories",10000,10000]; T1[3]=["Repair",20000,10000];
-T1[8]=["Prev Month","This Month","Difference"]; T1[9]=[40,35,-5];
+T1[9]=["Prev Month","This Month","Difference"]; T1[10]=[40,35,-5];
 T1[12]=["","AR"]; T1[13]=["","Care+"]; T1[14]=["",10]; T1[15]=["",0];
 var crm1=[["InvoiceCode","InvoiceDate","SalesPersonName","RevenueType","ItemDescription","SubCategory","SchemeCode","TaxableAmount","GrossProfit","TranType"],
  ["A1","23-09-2026 10:00","Subha","Service","x","","","60000","2000","SALES"],
@@ -62,6 +62,48 @@ console.log("== edge: comm green window / flags ==");
 check("C1 comm within 2 days -> not stale (green)",c1&&c1.staleComm===false,c1&&c1.staleComm);
 var page2=buildDashboardPage_(loadDashboardData_().data);
 check("comm-pos present",page2.indexOf("comm-pos")>-1);
+
+// --- scenario 3: calendar-week buckets and working-day-weighted completion ---
+var weeklyNow=new Date(), weeklyMonth=weeklyNow.getMonth()+1, weeklyYear=weeklyNow.getFullYear();
+var weeklyData={store:{
+  service:{target:3100},accessory:{target:620},repair:{target:1550},grossProfit:{target:930},
+  daysElapsed:weeklyNow.getDate()
+},days:[]};
+var weeklyDaysInMonth=new Date(weeklyYear,weeklyMonth,0).getDate();
+for(var wd=1;wd<=weeklyDaysInMonth;wd++)weeklyData.days.push({
+  month:weeklyMonth,year:weeklyYear,day:wd,serviceRevenue:wd,accessoryRevenue:wd*2,
+  repairRevenue:wd*3,grossProfit:wd*4
+});
+var weekly=computeWeeklyAnalysis_(weeklyData);
+var weeklyOffset=(new Date(weeklyYear,weeklyMonth-1,1).getDay()+6)%7;
+var expectedWeekCount=Math.ceil((weeklyDaysInMonth+weeklyOffset)/7);
+var expectedWorkingDays=0;
+for(var ed=1;ed<=weeklyDaysInMonth;ed++)if(CONFIG.HOLIDAYS.indexOf(ed)===-1)expectedWorkingDays++;
+check("weekly ranges align to calendar weeks",weekly.weeks.length===expectedWeekCount&&
+  weekly.weeks.every(function(w,i){
+    var startsOnMonday=w.start===1||new Date(weeklyYear,weeklyMonth-1,w.start).getDay()===1;
+    var endsOnSunday=w.end===weeklyDaysInMonth||new Date(weeklyYear,weeklyMonth-1,w.end).getDay()===0;
+    return w.idx===i+1&&startsOnMonday&&endsOnSunday;
+  }));
+check("weekly working-day counts match configured holidays",
+  weekly.totalWorkingDays===expectedWorkingDays&&
+  weekly.weeks.reduce(function(sum,w){return sum+w.workingDays;},0)===expectedWorkingDays);
+check("weekly revenue follows calendar-week boundaries",weekly.weeks.every(function(w){
+  var expected=0;
+  for(var d=w.start;d<=w.end;d++)expected+=d;
+  return w.achieved.service===expected;
+}));
+check("weekly targets use each week's working-day share",
+  weekly.weeks.every(function(w){
+    return w.tgt.service===Math.round(3100*w.workingDays/expectedWorkingDays);
+  }));
+var weeklySummary=renderWeeklySummary_(weeklyData);
+var weeklyDetail=renderWeeklyAnalysis_(weeklyData);
+check("weekly summary retains its existing table layout",
+  weeklySummary.indexOf(">Status</th>")>-1&&weeklySummary.indexOf(">Working days</th>")===-1);
+check("weekly detail preserves balance and adds completion for all four types",
+  (weeklyDetail.match(/>Balance<\/th>/g)||[]).length===4&&
+  (weeklyDetail.match(/>Completion %<\/th>/g)||[]).length===4);
 
 console.log(fails?("\n"+fails+" FAILURES"):"\nALL EDGE CHECKS PASS");
 process.exit(fails?1:0);
