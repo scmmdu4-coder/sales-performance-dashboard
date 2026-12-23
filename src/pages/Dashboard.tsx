@@ -8,6 +8,7 @@ import {
   AmcBundleSection,
   SalespersonSection,
   Section,
+  Stat,
   StorePerformanceSection,
   money,
 } from "@/components/dashboard/sections";
@@ -16,8 +17,8 @@ import {
   ProductivityView,
 } from "@/components/dashboard/ops-sections";
 import { computeDashboard, type DashboardData } from "@/lib/metrics";
-import type { TargetSheet } from "@/lib/sheets";
-import type { OpsResult } from "@/lib/ops";
+import { SHEET_ID, type TargetSheet } from "@/lib/sheets";
+import { parseCsvLite, type OpsResult } from "@/lib/ops";
 import { cn } from "@/lib/utils";
 import { api } from "@/convex/_generated/api";
 import { useAction } from "convex/react";
@@ -28,6 +29,7 @@ import {
   Gauge,
   LogOut,
   RefreshCw,
+  Search,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
@@ -40,6 +42,7 @@ const MODES = [
   { id: "business", label: "Business", hint: "revenue · KPI · incentive" },
   { id: "process", label: "Process", hint: "walk-in · repair · open jobs" },
   { id: "productivity", label: "Productivity", hint: "flow · conversion · TAT" },
+  { id: "stock", label: "Stock", hint: "inventory · plant · search" },
 ] as const;
 
 type DashboardMode = (typeof MODES)[number]["id"];
@@ -238,6 +241,184 @@ function OpsState({
   );
 }
 
+interface StockRow {
+  material: string;
+  materialName: string;
+  serial: string;
+  storage: string;
+  plant: string;
+  item: string;
+  qty: number;
+  blob: string;
+}
+
+interface StockData {
+  available: boolean;
+  sheetName: string;
+  plants: string[];
+  items: string[];
+  rows: StockRow[];
+  byPlant: Record<string, number>;
+  byItem: Record<string, number>;
+  total: number;
+  sellableByItem: Record<string, number>;
+}
+
+function StockView({
+  data,
+  loading,
+  error,
+  onRetry,
+}: {
+  data: StockData | null;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  if (loading) {
+    return (
+      <Panel className="flex flex-col items-center gap-3 p-10 text-center">
+        <RefreshCw className="size-5 animate-spin text-primary" />
+        <p className="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">
+          Loading stock inventory…
+        </p>
+      </Panel>
+    );
+  }
+  if (error || !data?.available) {
+    return (
+      <OpsState
+        loading={false}
+        error={error ?? `No “${data?.sheetName ?? "stock"}” sheet found.`}
+        onRetry={onRetry}
+      />
+    );
+  }
+
+  const normalized = query.trim().toLowerCase();
+  const matchingRows = normalized
+    ? data.rows.filter((row) => row.blob.includes(normalized))
+    : data.rows;
+  const matchingUnits = matchingRows.reduce((sum, row) => sum + row.qty, 0);
+
+  return (
+    <div className="space-y-8">
+      <Section
+        title="Stock — Inventory by Plant & Item"
+        subtitle="Storage-location and item-category summary from the stock sheet"
+        right={
+          <span className="font-mono text-[11px] text-muted-foreground">
+            stock sheet
+          </span>
+        }
+      >
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
+          {data.plants.map((plant) => (
+            <Stat
+              key={plant}
+              label={plant}
+              value={data.byPlant[plant] ?? 0}
+              tone={plant === "Sellable" ? "primary" : "default"}
+            />
+          ))}
+          <Stat label="Total Stock Units" value={data.total} tone="positive" />
+        </div>
+      </Section>
+
+      <Section
+        title="Stock by Item Type"
+        subtitle="Type, total count and sellable quantity"
+      >
+        <Panel>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] text-sm">
+              <thead>
+                <tr className="border-b border-border/70">
+                  <th className="px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                    Type of Stock
+                  </th>
+                  <th className="px-3 py-2 text-right text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                    Total Count
+                  </th>
+                  <th className="px-3 py-2 text-right text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                    Sellable (1751)
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((item) => (
+                  <tr key={item} className="border-b border-border/40 last:border-0">
+                    <td className="px-3 py-2 font-medium">{item}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{data.byItem[item] ?? 0}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {data.sellableByItem[item] ?? 0}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t border-border/70 bg-accent/20 font-semibold">
+                  <td className="px-3 py-2">Total</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{data.total}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">
+                    {data.byPlant.Sellable ?? 0}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </Panel>
+      </Section>
+
+      <Section title="Stock Search" subtitle="Search part number, description, serial or storage location">
+        <Panel>
+          <div className="flex flex-col gap-3 border-b border-border/70 p-3 sm:flex-row sm:items-center">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search 51 / Sellable, 55 / Defective..."
+                className="h-10 w-full rounded-md border border-input bg-background/40 pl-9 pr-3 text-sm outline-none focus:border-primary/60"
+              />
+            </div>
+            <span className="font-mono text-[11px] text-muted-foreground">
+              {matchingUnits} units across {matchingRows.length} records
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-sm">
+              <thead>
+                <tr className="border-b border-border/70">
+                  {["Material", "Material Name", "Serial Number", "Storage Location"].map((head) => (
+                    <th
+                      key={head}
+                      className="px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground"
+                    >
+                      {head}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {matchingRows.slice(0, 500).map((row, index) => (
+                  <tr key={`${row.material}-${row.serial}-${index}`} className="border-b border-border/40 last:border-0">
+                    <td className="px-3 py-2 font-mono text-xs">{row.material}</td>
+                    <td className="px-3 py-2">{row.materialName}</td>
+                    <td className="px-3 py-2 font-mono text-xs">{row.serial}</td>
+                    <td className="px-3 py-2">{row.storage}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      </Section>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Business view                                                       */
 /* ------------------------------------------------------------------ */
@@ -421,6 +602,9 @@ export default function Dashboard() {
   const [opsData, setOpsData] = useState<OpsSheetResult | null>(null);
   const [opsError, setOpsError] = useState<string | null>(null);
   const [opsLoading, setOpsLoading] = useState(false);
+  const [stockData, setStockData] = useState<StockData | null>(null);
+  const [stockError, setStockError] = useState<string | null>(null);
+  const [stockLoading, setStockLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
 
   const load = useCallback(async () => {
@@ -454,16 +638,164 @@ export default function Dashboard() {
     }
   }, [fetchOps]);
 
+  const loadStock = useCallback(async () => {
+    setStockLoading(true);
+    setStockError(null);
+    try {
+      const url =
+        `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1` +
+        `&sheet=stock`;
+      const response = await fetch(url, { redirect: "follow", cache: "no-store" });
+      if (!response.ok) {
+        throw new Error(`Stock sheet fetch failed: ${response.status} ${response.statusText}`);
+      }
+      const rows = parseCsvLite(await response.text());
+      if (rows.length < 2) {
+        setStockData({
+          available: false,
+          sheetName: "stock",
+          plants: [],
+          items: [],
+          rows: [],
+          byPlant: {},
+          byItem: {},
+          total: 0,
+          sellableByItem: {},
+        });
+        return;
+      }
+
+      const header = rows[0].map((value, index) => value.trim() || `Col ${index + 1}`);
+      const columnIndex = (pattern: RegExp) => header.findIndex((value) => pattern.test(value));
+      const plantIndex = header.findIndex((value) => /^storage\s*location$/i.test(value));
+      const materialNameIndex = columnIndex(/material.*name|material.*desc|^description$/i);
+      const qtyIndex = header.findIndex(
+        (value) => /qty|quantity|stock/i.test(value) && !/plant|material/i.test(value),
+      );
+      const materialIndex = header.findIndex((value) => /^material$/i.test(value));
+
+      const plants = ["Sellable", "Store Use", "IW Replenishment", "DOA Stock", "Defective Stock", "Other"];
+      const items = [
+        "Battery",
+        "Display",
+        "Camera",
+        "Glass",
+        "iPhone Case",
+        "Temper Glass",
+        "Lens Cover",
+        "Adapter",
+        "Cable",
+        "Cleaning Kit",
+        "Other",
+      ];
+      const byPlant: Record<string, number> = Object.fromEntries(plants.map((plant) => [plant, 0]));
+      const byItem: Record<string, number> = Object.fromEntries(items.map((item) => [item, 0]));
+      const sellableByItem: Record<string, number> = Object.fromEntries(items.map((item) => [item, 0]));
+      const stockRows: StockRow[] = [];
+      let total = 0;
+
+      const displayCodes = new Set(
+        rows.slice(1).map((row) => (row[22] ?? "").trim().toUpperCase()).filter(Boolean),
+      );
+      const batteryCodes = new Set(
+        rows.slice(1).map((row) => (row[25] ?? "").trim().toUpperCase()).filter(Boolean),
+      );
+
+      rows.slice(1).forEach((row) => {
+        if (materialIndex < 0 || !(row[materialIndex] ?? "").trim()) return;
+        const material = (row[materialIndex] ?? "").trim();
+        const materialName =
+          materialNameIndex >= 0 ? (row[materialNameIndex] ?? "").trim() : "";
+        const serialIndex = header.findIndex((value) => /^serial\s*number$/i.test(value));
+        const serial = serialIndex >= 0 ? (row[serialIndex] ?? "").trim() : "";
+        const storage = plantIndex >= 0 ? (row[plantIndex] ?? "").trim() : "";
+        const rawQty = qtyIndex >= 0 ? (row[qtyIndex] ?? "").trim() : "";
+        const qty = rawQty
+          ? Number.parseFloat(rawQty.replace(/,/g, "")) || 0
+          : 1;
+        const locationSuffix = storage.replace(/\D/g, "").slice(-2);
+        const plant =
+          locationSuffix === "51"
+            ? "Sellable"
+            : locationSuffix === "56"
+              ? "Store Use"
+              : locationSuffix === "54"
+                ? "IW Replenishment"
+                : locationSuffix === "57"
+                  ? "DOA Stock"
+                  : locationSuffix === "55"
+                    ? "Defective Stock"
+                    : "Other";
+        let item = "Other";
+        const upperMaterial = material.toUpperCase();
+        if (displayCodes.has(upperMaterial)) item = "Display";
+        else if (batteryCodes.has(upperMaterial)) item = "Battery";
+        else {
+          const rules: Array<[string, RegExp]> = [
+            ["Camera", /camera/i],
+            ["Glass", /back\s*glass/i],
+            ["iPhone Case", /\bcase\b/i],
+            ["Temper Glass", /\btg\b|temper/i],
+            ["Lens Cover", /lens/i],
+            ["Adapter", /adapter|power|charger/i],
+            ["Cable", /cable/i],
+            ["Cleaning Kit", /cleaning/i],
+          ];
+          const match = rules.find(([, pattern]) => pattern.test(materialName));
+          if (match) item = match[0];
+        }
+        byPlant[plant] = (byPlant[plant] ?? 0) + qty;
+        byItem[item] = (byItem[item] ?? 0) + qty;
+        if (plant === "Sellable") sellableByItem[item] = (sellableByItem[item] ?? 0) + qty;
+        total += qty;
+        const blob = [material, materialName, serial, storage, plant, item].join(" ").toLowerCase();
+        stockRows.push({ material, materialName, serial, storage, plant, item, qty, blob });
+      });
+
+      setStockData({
+        available: true,
+        sheetName: "stock",
+        plants,
+        items,
+        rows: stockRows,
+        byPlant,
+        byItem,
+        total,
+        sellableByItem,
+      });
+    } catch (err) {
+      setStockError(err instanceof Error ? err.message : "Failed to load the stock sheet.");
+    } finally {
+      setStockLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    void load();
+    const timer = window.setTimeout(() => {
+      void load();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [load, reloadKey]);
 
   // The operational sheets are only fetched when one of their views is opened.
   useEffect(() => {
     if (mode === "business") return;
+    if (mode === "stock") return;
     if (opsData || opsLoading) return;
-    void loadOps();
+    const timer = window.setTimeout(() => {
+      void loadOps();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [mode, opsData, opsLoading, loadOps]);
+
+  useEffect(() => {
+    if (mode !== "stock") return;
+    if (stockData || stockLoading) return;
+    const timer = window.setTimeout(() => {
+      void loadStock();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [mode, stockData, stockLoading, loadStock]);
 
   // Header sync: always refresh the business sheets, and the operational ones
   // when they have already been loaded for this session.
@@ -472,10 +804,11 @@ export default function Dashboard() {
     try {
       await load();
       if (opsData || opsError) await loadOps(true);
+      if (mode === "stock" || stockData || stockError) await loadStock();
     } finally {
       setSyncing(false);
     }
-  }, [load, loadOps, opsData, opsError]);
+  }, [load, loadOps, opsData, opsError, mode, stockData, stockError, loadStock]);
 
   const handleSignOut = async () => {
     await signOut();
@@ -531,6 +864,15 @@ export default function Dashboard() {
 
         {mode === "business" ? (
           <BusinessView data={data} />
+        ) : mode === "stock" ? (
+          <StockView
+            data={stockData}
+            loading={stockLoading}
+            error={stockError}
+            onRetry={() => {
+              void loadStock();
+            }}
+          />
         ) : !opsReady ? (
           <OpsState
             loading={opsLoading}
@@ -553,6 +895,8 @@ export default function Dashboard() {
           <span>
             {mode === "business"
               ? `source · google sheets crm (gid 0) + target · ${sheetData.crmRowCount} rows`
+              : mode === "stock"
+                ? "source · google sheets stock"
               : "source · google sheets walkin + aod + comm · server-side aggregates"}
           </span>
           <span className="flex items-center gap-1.5">
@@ -561,7 +905,9 @@ export default function Dashboard() {
             {new Date(
               mode === "business"
                 ? sheetData.fetchedAt
-                : (opsData?.fetchedAt ?? sheetData.fetchedAt),
+                : mode === "stock"
+                  ? sheetData.fetchedAt
+                  : (opsData?.fetchedAt ?? sheetData.fetchedAt),
             ).toLocaleTimeString()}
             {mode !== "business" && opsData ? (
               <span
