@@ -35,9 +35,9 @@ export function Section({
 }) {
   return (
     <section id={id} className="scroll-mt-24">
-      <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-2 border-l-2 border-primary/70 pl-3">
         <div>
-          <h2 className="font-display text-sm font-bold uppercase tracking-[0.18em] text-foreground">
+          <h2 className="font-display text-sm font-bold uppercase tracking-[0.16em] text-foreground">
             {title}
           </h2>
           {subtitle ? (
@@ -61,7 +61,7 @@ export function Panel({
   return (
     <div
       className={cn(
-        "rounded-lg border border-border/80 bg-card/60 shadow-[0_1px_0_0_oklch(0.955_0.008_230/0.04)_inset] backdrop-blur-sm",
+        "rounded-xl border border-border/70 bg-card/70 shadow-[0_16px_50px_-36px_oklch(0.86_0.135_195/35%)]",
         className,
       )}
     >

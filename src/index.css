@@ -143,6 +143,20 @@
   [role="button"]:not([disabled]) {
     cursor: pointer;
   }
+  ::selection {
+    background: oklch(0.86 0.135 195 / 30%);
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: oklch(0.955 0.008 230 / 12%);
+  }
 }
 
 @layer utilities {

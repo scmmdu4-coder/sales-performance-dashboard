@@ -25,9 +25,14 @@ import { motion } from "framer-motion";
 import {
   AlertTriangle,
   BadgeCheck,
+  CalendarDays,
+  CircleDollarSign,
   Gauge,
   LogOut,
+  ReceiptText,
   RefreshCw,
+  Star,
+  TrendingUp,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
@@ -60,7 +65,7 @@ function ModeSwitch({
   onChange: (mode: DashboardMode) => void;
 }) {
   return (
-    <div className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-card/60 p-1 backdrop-blur-sm">
+    <div className="inline-flex w-full items-center gap-1 overflow-x-auto rounded-xl border border-border/70 bg-card/70 p-1 sm:w-auto">
       {MODES.map((m) => (
         <button
           key={m.id}
@@ -68,10 +73,10 @@ function ModeSwitch({
           onClick={() => onChange(m.id)}
           aria-pressed={mode === m.id}
           className={cn(
-            "rounded-full px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] transition-colors sm:px-4",
+            "min-w-max rounded-lg px-3.5 py-2 text-[11px] font-semibold uppercase tracking-[0.12em] transition-all sm:px-5",
             mode === m.id
-              ? "bg-primary/90 text-primary-foreground shadow"
-              : "text-muted-foreground hover:bg-accent hover:text-foreground",
+              ? "bg-primary text-primary-foreground shadow-[0_8px_24px_-12px_oklch(0.86_0.135_195/70%)]"
+              : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
           )}
         >
           {m.label}
@@ -95,11 +100,11 @@ function Header({
   onSignOut: () => void;
 }) {
   return (
-    <header className="sticky top-0 z-30 border-b border-border/70 bg-background/80 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-border/70 bg-background/90 backdrop-blur-xl">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
         <div className="flex items-center gap-3">
-          <div className="flex size-9 items-center justify-center rounded-md border border-primary/40 bg-primary/10">
-            <Gauge className="size-4.5 text-primary" />
+          <div className="flex size-10 items-center justify-center rounded-lg border border-primary/35 bg-primary/10 text-primary shadow-[0_0_24px_-12px_oklch(0.86_0.135_195/80%)]">
+            <Gauge className="size-5" />
           </div>
           <div>
             <p className="font-display text-sm font-bold uppercase tracking-[0.2em] text-foreground">
@@ -253,10 +258,13 @@ function BusinessView({ data }: { data: DashboardData }) {
         transition={{ duration: 0.4 }}
         className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"
       >
-        <Panel className="p-3">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-            Month Progress
-          </p>
+        <Panel className="p-3.5">
+          <div className="flex items-start justify-between">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              Month Progress
+            </p>
+            <CalendarDays className="size-3.5 text-primary" />
+          </div>
           <p className="mt-1 font-display text-xl font-bold">
             {store.daysElapsed}
             <span className="text-sm text-muted-foreground"> / 30 days</span>
@@ -265,28 +273,37 @@ function BusinessView({ data }: { data: DashboardData }) {
             {store.daysRemaining} remaining
           </p>
         </Panel>
-        <Panel className="p-3">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-            Total Invoices
-          </p>
+        <Panel className="p-3.5">
+          <div className="flex items-start justify-between">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              Total Invoices
+            </p>
+            <ReceiptText className="size-3.5 text-primary" />
+          </div>
           <p className="mt-1 font-display text-xl font-bold tabular-nums">
             {store.totalInvoices}
           </p>
           <p className="font-mono text-[10px] text-muted-foreground">invoice lines</p>
         </Panel>
-        <Panel className="p-3">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-            Unique Invoices
-          </p>
+        <Panel className="p-3.5">
+          <div className="flex items-start justify-between">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              Unique Invoices
+            </p>
+            <BadgeCheck className="size-3.5 text-primary" />
+          </div>
           <p className="mt-1 font-display text-xl font-bold tabular-nums text-primary">
             {store.uniqueInvoices}
           </p>
           <p className="font-mono text-[10px] text-muted-foreground">deduped codes</p>
         </Panel>
-        <Panel className="p-3">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-            Total Revenue
-          </p>
+        <Panel className="p-3.5">
+          <div className="flex items-start justify-between">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              Total Revenue
+            </p>
+            <CircleDollarSign className="size-3.5 text-primary" />
+          </div>
           <p className="mt-1 font-display text-xl font-bold tabular-nums">
             {money(store.total.achieved)}
           </p>
@@ -294,10 +311,13 @@ function BusinessView({ data }: { data: DashboardData }) {
             {store.total.pct.toFixed(1)}% of target
           </p>
         </Panel>
-        <Panel className="p-3">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-            Gross Profit
-          </p>
+        <Panel className="p-3.5">
+          <div className="flex items-start justify-between">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              Gross Profit
+            </p>
+            <TrendingUp className="size-3.5 text-positive" />
+          </div>
           <p className="mt-1 font-display text-xl font-bold tabular-nums text-positive">
             {money(store.grossProfit.achieved)}
           </p>
@@ -305,10 +325,13 @@ function BusinessView({ data }: { data: DashboardData }) {
             {store.grossProfit.pct.toFixed(1)}% of target
           </p>
         </Panel>
-        <Panel className="p-3">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-            Google Reviews
-          </p>
+        <Panel className="p-3.5">
+          <div className="flex items-start justify-between">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+              Google Reviews
+            </p>
+            <Star className="size-3.5 text-warning" />
+          </div>
           <p className="mt-1 font-display text-xl font-bold tabular-nums">
             {target.googleReview.currentMonth}
           </p>
@@ -455,14 +478,20 @@ export default function Dashboard() {
   }, [fetchOps]);
 
   useEffect(() => {
-    void load();
+    const timer = window.setTimeout(() => {
+      void load();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [load, reloadKey]);
 
   // The operational sheets are only fetched when one of their views is opened.
   useEffect(() => {
     if (mode === "business") return;
     if (opsData || opsLoading) return;
-    void loadOps();
+    const timer = window.setTimeout(() => {
+      void loadOps();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [mode, opsData, opsLoading, loadOps]);
 
   // Header sync: always refresh the business sheets, and the operational ones
