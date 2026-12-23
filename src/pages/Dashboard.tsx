@@ -511,6 +511,14 @@ export default function Dashboard() {
     navigate("/");
   };
 
+  const handleModeChange = (nextMode: DashboardMode) => {
+    if (nextMode !== "business" && !opsData && !opsLoading) {
+      setOpsLoading(true);
+      setOpsError(null);
+    }
+    setMode(nextMode);
+  };
+
   if (!sheetData && !loadError) {
     return <LoadingState message="Loading MDU4 telemetry…" />;
   }
@@ -552,7 +560,7 @@ export default function Dashboard() {
 
       <main className="mx-auto max-w-7xl space-y-8 px-4 py-6 sm:px-6 sm:py-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <ModeSwitch mode={mode} onChange={setMode} />
+          <ModeSwitch mode={mode} onChange={handleModeChange} />
           <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
             {MODES.find((m) => m.id === mode)?.hint}
           </span>
